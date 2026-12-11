@@ -1,0 +1,27 @@
+import * as THREE from 'three'; window.__THREE = THREE;
+import { Renderer } from '../render/renderer.js';
+import { Atmosphere } from '../render/sky.js';
+import { globalUniforms, painted } from '../render/materials.js'; window.__painted = painted;
+const q = new URLSearchParams(location.search);
+const what = q.get('m') || 'truck';
+const R = new Renderer(document.getElementById('c'), q.get('q') || 'high');
+const scene = new THREE.Scene();
+const atm = new Atmosphere(scene, 'high', R.renderer);
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 3000);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), painted({ vertexColors: false, color: '#c9a27a', ground: true }));
+ground.receiveShadow = true; scene.add(ground);
+const mods = await import('./models_index.js');
+const obj = what === 'scene' ? await mods.buildScene(q) : await mods.build(what, q);
+scene.add(obj);
+const box = new THREE.Box3().setFromObject(obj);
+let c = box.getCenter(new THREE.Vector3()); let sz = box.getSize(new THREE.Vector3()).length();
+if (q.get('t')) { const t = q.get('t').split(',').map(Number); c = new THREE.Vector3(t[0], t[1], t[2]); sz = t[3]; }
+const ang = parseFloat(q.get('a') || '0.8'), el = parseFloat(q.get('e') || '0.35'), dist = parseFloat(q.get('d') || '1.25');
+cam.position.set(c.x + Math.sin(ang) * sz * dist, c.y + sz * el, c.z + Math.cos(ang) * sz * dist);
+cam.lookAt(c);
+const w = { [q.get('atm') || 'dust']: 1 };
+for (let i = 0; i < 200; i++) atm.update(0.1, w, c, 30);
+R.render(scene, cam); window.__rerender = () => R.render(scene, cam);
+window.__ready = true;
+window.__dbg = { R, atm, scene };
+console.log('shadowmap', !!atm.sun.shadow.map, atm.sun.shadow.map && atm.sun.shadow.map.width, 'sunpos', atm.sun.position.toArray().map(v=>v.toFixed(1)).join(','), 'target', atm.sun.target.position.toArray().map(v=>v.toFixed(1)).join(','), 'int', atm.sun.intensity.toFixed(2), 'type', R.renderer.shadowMap.type, R.renderer.shadowMap.enabled);
