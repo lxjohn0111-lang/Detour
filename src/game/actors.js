@@ -50,7 +50,7 @@ export class Villagers {
         const ang = Math.atan2(focus.x - p.x, focus.z - p.z);
         h.root.rotation.y = dampAngle(h.root.rotation.y, ang, 3, dt);
         n.waveT -= dt;
-        if (n.waveT <= 0) { h.state = g.vehicle.speed < 3 ? (this.rng.chance(0.5) ? 'wave' : 'cheer') : 'wave'; n.waveT = this.rng.range(4, 9); n.talkT = 2.2; if (this.rng.chance(0.4) && g.vehicle.speed < 6) g.ui.bubble(p, this.rng.pick(NPC_LINES.greet), 2.4); }
+        if (n.waveT <= 0) { h.state = g.vehicle.speed < 3 ? (this.rng.chance(0.5) ? 'wave' : 'cheer') : 'wave'; n.waveT = this.rng.range(4, 9); n.talkT = 2.2; if (this.rng.chance(0.4) && g.vehicle.speed < 6) g.ui.say(p, this.rng.pick(NPC_LINES.greet), this.rng.pick(['wave', 'heart']), 2.4); }
       }
       n.talkT -= dt;
       if (n.talkT < 0 && (h.state === 'wave' || h.state === 'cheer')) h.state = 'idle';
@@ -218,7 +218,7 @@ export class Drones {
             // confiscate one contraband item
             const bed = g.bed.hasContraband() ? g.bed : g.trailerBed;
             const it = bed && bed.items.find((x) => ITEMS[x.id].contraband);
-            if (it) { bed.remove(it); d.carrying = itemModel(it.id); d.carrying.position.set(0, -0.6, 0); d.root.add(d.carrying); g.maple('Contraband confiscated. Thank you for your compliance.'); g.toast('An AI Core was confiscated!', 'bad'); g.audio.play('zap'); g.onBedChanged(); }
+            if (it) { bed.remove(it); d.carrying = itemModel(it.id); d.carrying.position.set(0, -0.6, 0); d.root.add(d.carrying); g.maple('Contraband confiscated. Thank you for your compliance.'); g.toast('An AI Core was confiscated!', 'bad', { ic: [{ item: 'aicore' }, 'nope'] }); g.audio.play('zap'); g.onBedChanged(); }
             d.state = 'return'; d.cool = 30;
           }
         } else d.coneMat.opacity = damp(d.coneMat.opacity, 0.04, 4, dt);
@@ -309,7 +309,7 @@ export class Events {
     const pool = [
       ['strayCat', EVENT_CATS.some((c) => !g.state.cats.includes(c) && !g.catsPending.includes(c)) ? 1.3 : 0],
       ['giftDrop', 1], ['scrapRain', 1], ['dustDevil', sectorOf(g.vehicle.pos.x, g.vehicle.pos.z) === 'dust' || sectorOf(g.vehicle.pos.x, g.vehicle.pos.z) === 'rift' ? 1.2 : 0.4],
-      ['runawayTyre', 0.8], ['hitchhiker', g.passenger ? 0 : 1], ['gooseThief', g.bed.items.length >= 2 ? 0.9 : 0], ['chickens', 1], ['sweeper', 0.7], ['survey', 0.6], ['balloon', 0.9],
+      ['runawayTyre', 0.8], ['hitchhiker', g.passenger ? 0 : 1], ['gooseThief', g.bed.items.length >= 2 ? 0.9 : 0], ['chickens', 1], ['sweeper', 0.7], ['survey', g.state.settings.subs ? 0.6 : 0], ['balloon', 0.9],
     ];
     let name = force;
     if (!name) {
@@ -410,7 +410,7 @@ export class Events {
         const d = Math.hypot(v.pos.x - pos.x, v.pos.z - pos.z);
         if (d < 4.5) {
           v.w.y += dt * 9; v.vel.y += dt * 6;
-          if (!caught) { caught = true; g.toast('Wheee!', 'good'); g.addXP(15); g.audio.play('whoosh'); for (let i = 0; i < 3; i++) g.pickups.spawn(this.rng.pick(['scrap', 'wood', 'wire', 'gnome']), pos.x, pos.z, { y: pos.y + 6, flying: true, vx: this.rng.range(-6, 6), vz: this.rng.range(-6, 6), vy: 4 }); }
+          if (!caught) { caught = true; g.toast('Wheee!', 'good', { ic: ['up', 'heart'] }); g.addXP(15); g.audio.play('whoosh'); for (let i = 0; i < 3; i++) g.pickups.spawn(this.rng.pick(['scrap', 'wood', 'wire', 'gnome']), pos.x, pos.z, { y: pos.y + 6, flying: true, vx: this.rng.range(-6, 6), vz: this.rng.range(-6, 6), vy: 4 }); }
         }
         return t < 28;
       },
@@ -452,24 +452,24 @@ export class Events {
         if (!npc.onboard) {
           const d = Math.hypot(v.pos.x - p.x, v.pos.z - p.z);
           h.root.rotation.y = dampAngle(h.root.rotation.y, Math.atan2(v.pos.x - p.x, v.pos.z - p.z), 3, dt);
-          if (d < 40 && !npc.said) { npc.said = true; g.ui.bubble(h.root.position, rng.pick(NPC_LINES.hitch).replace('{town}', dest.name), 4); }
+          if (d < 40 && !npc.said) { npc.said = true; g.ui.say(h.root.position, rng.pick(NPC_LINES.hitch).replace('{town}', dest.name), ['thumb', 'chev', 'pin'], 4); }
           if (npc.board) {
             npc.onboard = true; g.passenger = npc;
             g.scene.remove(h.root); h.root.position.copy(g.truck.spots.passenger); h.root.position.y -= 0.5; h.root.rotation.set(0, 0, 0); h.state = 'sit'; h.root.scale.setScalar(0.92); g.truck.body.add(h.root);
-            g.toast(`${name} hopped in → ${dest.name}`, 'good');
+            g.toast(`${name} hopped in → ${dest.name}`, 'good', { ic: ['person', 'chev', 'pin'] });
           }
           if (t > 40 && d > 200) { g.scene.remove(h.root); g.hitch = null; return false; }
           return true;
         }
         chat -= dt;
-        if (chat < 0) { chat = rng.range(14, 24); g.ui.bubble(g.vehicle.rootPos(new THREE.Vector3()).add(new THREE.Vector3(0, 2.4, 0)), rng.pick(NPC_LINES.ride), 4.5); }
+        if (chat < 0) { chat = rng.range(14, 24); g.ui.say(g.vehicle.rootPos(new THREE.Vector3()).add(new THREE.Vector3(0, 2.4, 0)), rng.pick(NPC_LINES.ride), rng.pick(['music', 'heart']), 4.5); }
         const dd = Math.hypot(v.pos.x - dest.x, v.pos.z - dest.z);
         if (dd < 34 && v.speed < 6) {
           g.truck.body.remove(h.root); g.passenger = null; g.hitch = null;
           const pay = 45 + Math.round(t * 0.3);
           g.addBolts(pay, v.pos); g.addXP(40); g.state.stats.hitch++;
-          g.ui.bubble(v.rootPos(new THREE.Vector3()).add(new THREE.Vector3(0, 2.4, 0)), rng.pick(NPC_LINES.thanks), 3);
-          g.toast(`${name} paid ${pay} bolts. Five stars!`, 'good');
+          g.ui.say(v.rootPos(new THREE.Vector3()).add(new THREE.Vector3(0, 2.4, 0)), rng.pick(NPC_LINES.thanks), ['heart', 'star'], 3);
+          g.toast(`${name} paid ${pay} bolts. Five stars!`, 'good', { ic: ['person', 'star', 'bolt'], n: `+${pay}` });
           g.checkAchievements();
           return false;
         }
@@ -502,7 +502,7 @@ export class Events {
           b.root.rotation.y = Math.atan2(dir.x, dir.z);
           if (d < 2.2) {
             const top = g.bed.topItem();
-            if (top) { item = top.id; g.bed.remove(top); g.onBedChanged(); carried = itemModel(item); carried.scale.setScalar(0.5); carried.position.set(0, 0.55, 0.45); b.root.add(carried); g.audio.play('honk_goose'); g.toast(`The goose stole your ${ITEMS[item].name}! Chase it!`, 'bad'); }
+            if (top) { item = top.id; g.bed.remove(top); g.onBedChanged(); carried = itemModel(item); carried.scale.setScalar(0.5); carried.position.set(0, 0.55, 0.45); b.root.add(carried); g.audio.play('honk_goose'); g.toast(`The goose stole your ${ITEMS[item].name}! Chase it!`, 'bad', { ic: [{ item }, 'question'] }); }
             st = 'flee'; run.set(pos.x - truck.x, 0, pos.z - truck.z).normalize();
           }
           if (t > 25) st = 'flee';
@@ -514,7 +514,7 @@ export class Events {
           if (Math.random() < dt * 0.6) g.audio.play('honk_goose');
           if (pos.distanceTo(truck) < 3 && item) {
             g.pickups.spawn(item, pos.x, pos.z, { y: pos.y + 0.8, flying: true, vy: 4, vx: run.x * 2, vz: run.z * 2 });
-            b.root.remove(carried); item = null; g.toast('You caught the goose! It dropped your loot.', 'good'); g.addXP(25); g.particles.burst(pos.clone().add(new THREE.Vector3(0, 0.6, 0)), { r: 1, g: 1, b: 1 }, 14, 3, 0.25, 0);
+            b.root.remove(carried); item = null; g.toast('You caught the goose! It dropped your loot.', 'good', { ic: ['check', 'heart'] }); g.addXP(25); g.particles.burst(pos.clone().add(new THREE.Vector3(0, 0.6, 0)), { r: 1, g: 1, b: 1 }, 14, 3, 0.25, 0);
             st = 'leave';
           }
           if (t > 45) st = 'leave';
@@ -562,7 +562,7 @@ export class Events {
           if (Math.random() < dt * 0.3) g.audio.play('cluck');
           f.b.update(dt);
         }
-        if (near && v.speed < 2.5 && gentle && !rewarded && t > 4) { rewarded = true; g.toast('Chicken Whisperer! +20 bolts', 'good'); g.addBolts(20, truck); g.addXP(20); }
+        if (near && v.speed < 2.5 && gentle && !rewarded && t > 4) { rewarded = true; g.toast('Chicken Whisperer! +20 bolts', 'good', { ic: ['heart', 'bolt'], n: '+20' }); g.addBolts(20, truck); g.addXP(20); }
         return t < 26;
       },
       cleanup: () => flock.forEach((f) => g.scene.remove(f.b.root)),
@@ -587,7 +587,7 @@ export class Events {
           ang += Math.sin(t * 0.8) * dt;
           pos.x += Math.sin(ang) * dt * 0.8; pos.z += Math.cos(ang) * dt * 0.8; bot.root.rotation.y = ang;
           ev.x = pos.x; ev.z = pos.z;
-          if (Math.random() < dt * 0.3) g.ui.bubble(pos.clone().add(new THREE.Vector3(0, 1.8, 0)), ['beep?', 'boop... lost', 'where is road', '404: home'][Math.floor(Math.random() * 4)], 1.8);
+          if (Math.random() < dt * 0.3) g.ui.say(pos.clone().add(new THREE.Vector3(0, 1.8, 0)), ['beep?', 'boop... lost', 'where is road', '404: home'][Math.floor(Math.random() * 4)], ['question'], 1.8);
           bot.eye.material.color.setRGB(2.6, 0.4 + Math.sin(t * 8) * 0.3, 0.3);
         } else {
           if (ev.fixedAt === undefined) ev.fixedAt = t;

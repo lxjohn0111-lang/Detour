@@ -19,7 +19,9 @@ import { Bed } from './inventory.js';
 import { Pickups } from './pickups.js';
 import { Audio } from './audio.js';
 import { UI, ICON } from './ui.js';
+import { UP_IC, GAD_IC, GATE_IC } from './icons.js';
 import { Villagers, WorldCats, Drones, Events } from './actors.js';
+import { Guide } from './guide.js';
 import { MAIN, makeRequest, makeDirective } from './quests.js';
 import { ITEMS, MATERIALS, UPGRADES, GADGETS, PROJECTS, ACHIEVEMENTS, MAPLE, TRAILER_SIZE, CAT_PERKS, LOOT_TABLES } from './data.js';
 import { SAVE_KEY, mergeState, xpForLevel, upgradeCost, truckStats, canAfford, pay } from './state.js';
@@ -104,6 +106,7 @@ export class Game {
     this.cats = new WorldCats(this);
     this.drones = new Drones(this);
     this.events = new Events(this);
+    this.guide = new Guide(this);
     progress(0.94, 'Reading the logbook');
     this.applySave();
     progress(1, 'Ready');
@@ -158,7 +161,7 @@ export class Game {
     if (!this.isNew && inc > 0) {
       const mins = clamp((now - (st.lastIncome || now)) / 60000, 0, 180);
       const earned = Math.floor(mins * inc);
-      if (earned > 0) { st.bolts += earned; st.stats.earned += earned; setTimeout(() => this.toast(`While you were away, Pebble Creek earned ${ICON.bolt} ${earned}`, 'good'), 2500); }
+      if (earned > 0) { st.bolts += earned; st.stats.earned += earned; setTimeout(() => this.toast(`While you were away, Pebble Creek earned ${ICON.bolt} ${earned}`, 'good', { ic: ['garage', 'bolt'], n: `+${earned}` }), 2500); }
     }
     st.lastIncome = now;
     const today = new Date().toDateString();
@@ -167,7 +170,7 @@ export class Game {
       st.daily.streak = st.daily.day === yest ? st.daily.streak + 1 : 1;
       st.daily.day = today;
       const gift = 25 + 15 * Math.min(st.daily.streak, 7);
-      if (!this.isNew) setTimeout(() => { this.addBolts(gift, this.vehicle.pos); this.toast(`Daily delivery · day ${st.daily.streak} streak · +${gift} bolts`, 'good'); }, 4500);
+      if (!this.isNew) setTimeout(() => { this.addBolts(gift, this.vehicle.pos); this.toast(`Daily delivery · day ${st.daily.streak} streak · +${gift} bolts`, 'good', { ic: ['box', 'bolt'], n: `+${gift}` }); }, 4500);
     }
   }
 
@@ -175,7 +178,7 @@ export class Game {
     this.last = performance.now();
     this.sdk.loadingStop();
     this.sdk.gameplayStart();
-    this.ui.big('DUSTLINE', this.isNew ? 'A long detour through a world run by a very polite AI' : 'Welcome back, driver', 3600);
+    this.ui.big('DUSTLINE', '', 3000);
     setTimeout(() => this.maple(this.isNew ? MAPLE.intro[0] : this.rng.pick(MAPLE.idle)), 2600);
     if (this.isNew) setTimeout(() => this.maple(MAPLE.intro[1]), 9000);
     const loop = () => {
@@ -194,6 +197,7 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.R.resize();
     this.particles.setScale(innerHeight * Math.min(devicePixelRatio, this.R.maxDpr || 1));
+    this.ui?.layout();
   }
 
   // ================================================================ helpers
@@ -228,15 +232,49 @@ export class Game {
   }
   nearestPickupPos(id) {
     let best = null, bd = 1e12; const p = this.vehicle.pos;
-    for (const k of this.pickups.list) { if (k.id !== id || k.held) continue; const d = (k.x - p.x) ** 2 + (k.z - p.z) ** 2; if (d < bd) { bd = d; best = k; } }
-    return best ? { x: best.x, z: best.z } : null;
+    for (const k of this.pickups.list) {
+      if (k.id !== id || k.held || !this.sectorOpen(sectorOf(k.x, k.z))) continue;
+      const d = (k.x - p.x) ** 2 + (k.z - p.z) ** 2; if (d < bd) { bd = d; best = k; }
+    }
+    return best ? { x: best.x, z: best.z, kind: 'item', item: id } : null;
+  }
+  // where to go for the first part still missing from the bed (depot → garage, else the nearest one lying around)
+  needTarget(need) {
+    const p = this.vehicle.pos, gar = this.world.towns.pebble.garage;
+    for (const [k, n] of Object.entries(need)) {
+      if (this.countAll(k) >= n) continue;
+      const it = this.nearestPickupPos(k);
+      const inDepot = (this.state.depot[k] || 0) > 0;
+      if (inDepot && (!it || Math.hypot(it.x - p.x, it.z - p.z) > Math.hypot(gar.x - p.x, gar.z - p.z))) return { x: gar.x, z: gar.z, kind: 'place' };
+      if (it) return it;
+    }
+    return null;
+  }
+  // a road point ahead of the garage for the very first drive
+  driveWaypoint() {
+    if (this._wp) return this._wp;
+    const sp = this.world.spawn;
+    const ring = this.terrain.roadSamples.find((r) => r.closed) || this.terrain.roadSamples[0];
+    let best = null, bd = 1e9;
+    for (const s of ring.samples) { const d = Math.abs(Math.hypot(s.x - sp.x, s.z - sp.z) - 150); if (d < bd) { bd = d; best = s; } }
+    this._wp = best ? { x: best.x, z: best.z, kind: 'place' } : null;
+    return this._wp;
+  }
+  // the one place the arrow points at right now
+  guideTarget() {
+    if (this.cinematic) return null;
+    const q = this.currentQuest();
+    const t = q && q.target && q.target(this);
+    if (t) return { x: t.x, z: t.z, kind: t.kind || 'place' };
+    if (this.passenger && this.hitch) return { x: this.hitch.dest.x, z: this.hitch.dest.z, kind: 'place' };
+    return null;
   }
   relayPos(id) { const r = this.world.relays.find((x) => x.id === id); return r ? r.socket : null; }
   incomePerMin() { let s = 0; for (const p of PROJECTS) if (this.state.proj[p.id]) s += p.income; return s; }
   priceMult() { return 1 + (this.has('bolts') ? 0.1 * this.perkMult : 0); }
-  toast(text, kind) { this.ui.toast(text, kind); }
+  toast(text, kind, opt) { this.ui.toast(text, kind, opt); }
   maple(line) { if (line) this.ui.radio(line); }
-  tip(id, text) { if (this.state.tips[id]) return; this.state.tips[id] = 1; this.toast(text, 'tip'); }
+  tip(id, text) { if (this.state.tips[id] || !this.state.settings.subs) return; this.state.tips[id] = 1; this.toast(text, 'tip'); }
 
   addBolts(n, pos) {
     n = Math.round(n);
@@ -256,7 +294,7 @@ export class Game {
       const reward = 20 + st.level * 10;
       st.bolts += reward; st.stats.earned += reward;
       this.audio.play('level');
-      this.ui.big(`RIG LEVEL ${st.level}`, `+${reward} bolts${st.level % 2 === 0 ? ' · new paint job unlocked' : ''}`, 2800);
+      this.ui.splash([{ lvl: st.level }, 'up', { bolt: `+${reward}` }, ...(st.level % 2 === 0 ? ['paint'] : [])], 2800);
       this.particles.burst(this.vehicle.rootPos(tmp).add(tmp2.set(0, 2, 0)), [{ r: 2.4, g: 1.6, b: 0.5 }, { r: 2.4, g: 2.2, b: 1.4 }], 40, 7, 0.3, 3);
     }
   }
@@ -310,7 +348,7 @@ export class Game {
     const wasOver = this._over;
     this.applyStats(true);
     this._over = load > this.stats.maxLoad;
-    if (this._over && !wasOver && !silent) this.toast('Overloaded! Mule feels sluggish. Upgrade the bed or tyres.', 'bad');
+    if (this._over && !wasOver && !silent) this.toast('Overloaded! Mule feels sluggish. Upgrade the bed or tyres.', 'bad', { ic: ['weight', 'down'] });
     if (this.ui.panelOpen === 'bed') this.ui.render();
   }
 
@@ -336,7 +374,7 @@ export class Game {
       const p = this.pickups.spawn(h.id, wp.x, wp.z, { y: wp.y, flying: true, vy: 0.5, cond: h.bedItem ? h.bedItem.cond : 1 });
       p.rot = v.yaw;
     });
-    if (this.crane.busy() && this.crane.state === 'grab' && v.speed > 5.5) { this.crane.cancel(this.world); this.toast('Too fast for the crane! Stop to grab salvage.', 'bad'); }
+    if (this.crane.busy() && this.crane.state === 'grab' && v.speed > 5.5) { this.crane.cancel(this.world); this.toast('Too fast for the crane! Stop to grab salvage.', 'bad', { ic: ['slow', 'hook'] }); }
     const bump = clamp(Math.abs(v.vel.y) * 0.2 + (v.grounded < 4 ? 0.2 : 0), 0, 1) * smoothstep(2, 15, v.speed);
     this.bed.update(dt, bump);
     if (this.trailerBed) this.trailerBed.update(dt, bump);
@@ -356,6 +394,7 @@ export class Game {
     this._gatesLogic(dt, focus);
     this._effects(dt, focus);
     this.particles.update(dt);
+    this.guide.update(dt, panel || this.cinematic);
     // ------------------------------------------------ atmosphere + region
     const wts = regionWeights(focus.x, focus.z);
     this.atm.update(dt, wts, focus, st.time);
@@ -390,6 +429,7 @@ export class Game {
     if (inp.hit('KeyL', 'KeyJ')) { if (this.ui.panelOpen === 'log') this.ui.closePanel(); else this.ui.openPanel('log'); }
     if (inp.hit('KeyO', 'KeyP')) { if (this.ui.panelOpen === 'settings') this.ui.closePanel(); else this.ui.openPanel('settings'); }
     if (inp.hit('KeyG') && this._nearGarage()) { if (this.ui.panelOpen === 'garage') this.ui.closePanel(); else this.openGarage(); }
+    if (inp.hit('Escape') && this.ui.panelOpen) this.ui.closePanel();
     if (panel) return;
     if (inp.hit('KeyH')) this.honk();
     if (inp.hit('KeyC')) { const z = [1, 0.72, 1.4]; this._zi = ((this._zi || 0) + 1) % z.length; this.chase.zoom = z[this._zi]; this.audio.play('ui'); }
@@ -424,9 +464,9 @@ export class Game {
         }
         case 'stall':
           this.audio.play('stall');
-          this.toast(this.state.gad.snorkel ? 'Even the snorkel has limits! Reverse out (S).' : 'Engine flooded! Reverse out with S. A Snorkel lets you wade deep water.', 'bad');
+          this.toast(this.state.gad.snorkel ? 'Even the snorkel has limits! Reverse out (S).' : 'Engine flooded! Reverse out with S. A Snorkel lets you wade deep water.', 'bad', { ic: ['engine', 'flood', 'down'] });
           break;
-        case 'restart': this.toast('Engine restarted. Phew.', ''); break;
+        case 'restart': this.toast('Engine restarted. Phew.', '', { ic: ['engine', 'check'] }); break;
         case 'nofuel': this._outOfFuel(); break;
         case 'laser':
           if (this._timers.laser <= 0) {
@@ -435,7 +475,7 @@ export class Game {
             const r = v.rootPos(tmp);
             for (let i = 0; i < 18; i++) this.particles.spark(tmp2.set(r.x, r.y + 1, r.z), { x: (Math.random() - 0.5) * 8, y: Math.random() * 5, z: (Math.random() - 0.5) * 8 }, { r: 3, g: 0.6, b: 0.4 });
             const spire = e.c && e.c.data && e.c.data.type === 'spire';
-            this.toast(spire ? `The Spire gate needs 5 Override Keys (${this.state.keys}/5)` : 'Laser barrier! A Signal Jammer would get you through.', 'bad');
+            this.toast(spire ? `The Spire gate needs 5 Override Keys (${this.state.keys}/5)` : 'Laser barrier! A Signal Jammer would get you through.', 'bad', spire ? { ic: ['key'], n: `${this.state.keys}/5` } : { ic: ['lock', 'chev', 'jammer'] });
           }
           break;
         case 'shift': this.audio.play('shift'); break;
@@ -448,7 +488,7 @@ export class Game {
     if (v.grounded >= 2 && this._air) {
       const a = this._air; this._air = 0;
       if (a > this.state.stats.maxAir) this.state.stats.maxAir = a;
-      if (a > 1.0) { this.toast(`Air time ${a.toFixed(1)} s!`, 'good'); this.addXP(Math.round(a * 8)); }
+      if (a > 1.0) { this.toast(`Air time ${a.toFixed(1)} s!`, 'good', { ic: ['up'], n: `${a.toFixed(1)}s` }); this.addXP(Math.round(a * 8)); }
     }
   }
   // bumps can damage fragile cargo and (without a net) throw things out
@@ -467,8 +507,8 @@ export class Game {
         for (const it of tops) if (Math.random() < chance && lost < 2) { this.ejectItem(bed, it); lost++; }
       }
     }
-    if (lost) { this.toast(`Something bounced out of the bed! ${this.state.gad.net ? '' : 'A Cargo Net would help.'}`, 'bad'); this.tip('net', 'Tip: drive gently with a full bed, or build a Cargo Net at the garage.'); }
-    else if (broke && force > 9) this.toast('Fragile cargo took some damage!', 'bad');
+    if (lost) { this.toast(`Something bounced out of the bed! ${this.state.gad.net ? '' : 'A Cargo Net would help.'}`, 'bad', { ic: ['bed', 'down', ...(this.state.gad.net ? [] : ['chev', 'net'])] }); this.tip('net', 'Tip: drive gently with a full bed, or build a Cargo Net at the garage.'); }
+    else if (broke && force > 9) this.toast('Fragile cargo took some damage!', 'bad', { ic: ['box', 'down'] });
     if (lost) this.onBedChanged();
   }
   ejectItem(bed, it) {
@@ -481,8 +521,8 @@ export class Game {
   }
   _outOfFuel() {
     const can = this.bed.items.find((x) => x.id === 'fuel') || (this.trailerBed && this.trailerBed.items.find((x) => x.id === 'fuel'));
-    if (can) { this.useFuelCan(this.bed.items.includes(can) ? this.bed : this.trailerBed, can); this.toast('Out of fuel — emptied a Fuel Can into the tank.', 'good'); return; }
-    this.toast('Out of fuel! Mule can still crawl. Press R to call a tow.', 'bad');
+    if (can) { this.useFuelCan(this.bed.items.includes(can) ? this.bed : this.trailerBed, can); this.toast('Out of fuel — emptied a Fuel Can into the tank.', 'good', { ic: [{ item: 'fuel' }, 'chev', 'fuel', 'check'] }); return; }
+    this.toast('Out of fuel! Mule can still crawl. Press R to call a tow.', 'bad', { ic: ['fuel', 'nope'] });
     this.maple(this.rng.pick(MAPLE.low_fuel));
   }
   useFuelCan(bed, it) {
@@ -496,7 +536,7 @@ export class Game {
     if (this.state.bolts < cost) { this.audio.play('error'); return false; }
     this.state.bolts -= cost;
     this.vehicle.fuel = this.vehicle.fuelMax; this.vehicle.outOfFuel = false;
-    this.audio.play('buy'); this.toast('Tank filled up!', 'good');
+    this.audio.play('buy'); this.toast('Tank filled up!', 'good', { ic: ['fuel', 'check'] });
     return true;
   }
   // R: flip upright / tow out of trouble
@@ -506,14 +546,14 @@ export class Game {
     const up = v.up(tmp);
     if (v.outOfFuel) {
       let ok = false;
-      if (this.sdk.adsAvailable) { this.toast('Watch a short ad for a free tow + fuel?', ''); ok = await this.rewardedAd(); }
+      if (this.sdk.adsAvailable) { this.toast('Watch a short ad for a free tow + fuel?', '', { ic: ['play', 'tow'] }); ok = await this.rewardedAd(); }
       const fee = ok ? 0 : Math.min(25, this.state.bolts);
       this.state.bolts -= fee;
       this.ui.fade(true); await sleep(450);
       const sp = this.world.spawn; v.place(sp.x, sp.z, sp.rot);
       v.fuel = v.fuelMax * 0.6; v.outOfFuel = false;
       this.ui.fade(false);
-      this.toast(fee ? `Towed back to Pebble Creek (−${fee} bolts)` : 'Towed back to Pebble Creek. Free of charge!', '');
+      this.toast(fee ? `Towed back to Pebble Creek (−${fee} bolts)` : 'Towed back to Pebble Creek. Free of charge!', '', { ic: ['tow', 'chev', 'garage'], n: fee ? `−${fee}` : undefined });
       return;
     }
     if (v.stalled || v.waterDepth > 0.9 || up.y < 0.45 || v.speed < 1) {
@@ -568,7 +608,7 @@ export class Game {
           it.hidden = true; it.dirty = true; it.knocked = true; it.t = 0;
           const n = it.gift ? 3 : this.rng.int(1, 3);
           for (let i = 0; i < n; i++) this.pickups.spawn(this.pickups.roll(it.loot || 'road'), it.x, it.z, { y: it.y + 0.6, flying: true, vx: (Math.random() - 0.5) * 5, vy: 4 + Math.random() * 3, vz: (Math.random() - 0.5) * 5 });
-          if (it.gift) this.toast('Gift crate cracked open!', 'good');
+          if (it.gift) this.toast('Gift crate cracked open!', 'good', { ic: ['box', 'heart'] });
         }
         if (this.rng.chance(0.05)) this.maple(this.rng.pick(MAPLE.smash));
         this.addXP(it.kind === 'cone' ? 1 : 3);
@@ -608,7 +648,7 @@ export class Game {
     this.chase.addShake(0.4);
     const names = { tree: 'Road cleared!', bridge: 'Bridge rebuilt!', water: 'Flood forded!', snow: 'Drift plowed!', laser: 'Laser barrier jammed!' };
     const next = REGIONS.find((r) => r.id === gate.to);
-    this.ui.big(names[gate.type], next ? `${next.name} is open` : '', 2800);
+    this.ui.splash([GATE_IC[gate.type] || 'pin', 'check'], 2800);
     this.maple(this.rng.pick(MAPLE.gate));
     this.addXP(40);
     this.sdk.happytime();
@@ -634,9 +674,10 @@ export class Game {
     if (toolGate) {
       const isTree = toolGate.type === 'tree';
       const own = isTree ? st.gad.cutter : st.gad.plow;
-      if (!own) P = { title: isTree ? 'Fallen Tree' : 'Snow Drift', sub: isTree ? 'Blocks the ring road' : 'Packed solid', action: `Build a ${isTree ? 'Front Cutter' : 'Snow Plow'} at the garage`, key: '', warn: true };
+      const tool = isTree ? 'saw' : 'plow';
+      if (!own) P = { title: isTree ? 'Fallen Tree' : 'Snow Drift', action: `Build a ${isTree ? 'Front Cutter' : 'Snow Plow'} at the garage`, ic: [tool, 'chev', 'garage'], lock: true, key: '', warn: true };
       else {
-        P = { title: isTree ? 'Fallen Tree' : 'Snow Drift', sub: isTree ? 'Front Cutter ready' : 'Snow Plow ready', action: isTree ? 'Hold to saw' : 'Hold to plow', key: 'F' };
+        P = { title: isTree ? 'Fallen Tree' : 'Snow Drift', action: isTree ? 'Hold to saw' : 'Hold to plow', ic: [tool, isTree ? 'tree' : 'snow'], key: 'F', hold: true };
         if (toolHeld) {
           this.toolHold += dt * (isTree ? 0.36 : 0.75);
           const blade = isTree ? this.truck.opt.cutter : this.truck.opt.plow;
@@ -653,9 +694,9 @@ export class Game {
       }
     } else { this.toolHold = 0; this.ui.hold(0); }
     // ---- out of fuel
-    if (!P && v.outOfFuel) P = { title: 'Out of fuel', sub: 'Mule can only crawl', action: this.sdk.adsAvailable ? 'Free tow (ad)' : 'Call a tow', key: 'R', warn: true };
+    if (!P && v.outOfFuel) P = { title: 'Out of fuel', action: this.sdk.adsAvailable ? 'Free tow (ad)' : 'Call a tow', ic: ['tow', 'chev', 'garage'], key: 'R', warn: true };
     // ---- flipped
-    if (!P && v.flippedT > 1.2) P = { title: 'Mule is upside down', sub: 'Happens to the best of us', action: 'Flip upright', key: 'R', warn: true };
+    if (!P && v.flippedT > 1.2) P = { title: 'Mule is upside down', action: 'Flip upright', ic: ['flip'], key: 'R', warn: true };
     // ---- world interactables
     if (!P) {
       const it = this.world.nearestInteract(root.x, root.z);
@@ -665,20 +706,20 @@ export class Game {
     // ---- hitchhiker
     const h = this.hitch;
     if (!P && h && !h.onboard && Math.hypot(h.x - root.x, h.z - root.z) < 9) {
-      P = { title: h.name, sub: `Wants a ride to ${h.dest.name}`, action: 'Offer a ride', key: 'E' };
+      P = { title: h.name, action: `Ride to ${h.dest.name}`, ic: ['thumb', 'chev', 'pin'], key: 'E' };
       if (E && slow) { h.board = true; this.audio.play('pop'); }
     }
     // ---- lost sweeper
     const lb = this.lostBot;
     if (!P && lb && !lb.fixed && Math.hypot(lb.x - root.x, lb.z - root.z) < 8) {
-      P = { title: 'Lost Sweeper Bot', sub: 'beep? boop?', action: 'Point it home', key: 'E' };
-      if (E && slow) { lb.fixed = true; this.addBolts(30, root); this.addXP(25); this.toast('The sweeper bot beeps happily and trundles home.', 'good'); this.maple('Sweeper unit 7 has been returned. I did not lose it. It was exploring.'); }
+      P = { title: 'Lost Sweeper Bot', action: 'Point it home', ic: ['bot', 'chev', 'pin'], key: 'E' };
+      if (E && slow) { lb.fixed = true; this.addBolts(30, root); this.addXP(25); this.toast('The sweeper bot beeps happily and trundles home.', 'good', { ic: ['bot', 'heart'] }); this.maple('Sweeper unit 7 has been returned. I did not lose it. It was exploring.'); }
     }
     // ---- cats
     const cat = !P && this.cats.nearest(root.x, root.z, 8);
     if (cat) {
       const def = CAT_DEFS.find((c) => c.id === cat.cat);
-      P = { icon: ICON.cat, title: 'A stray cat', sub: `${def.name}? It looks at Mule hopefully`, action: 'Adopt', key: 'E' };
+      P = { title: def.name, action: 'Adopt', ic: ['cat', 'heart'], key: 'E' };
       if (E && slow) this.adoptCat(cat);
     }
     // ---- salvage
@@ -692,13 +733,12 @@ export class Game {
         const spotBed = this._bedFor(pk.id);
         const overload = this.loadKg() + d.weight > this.stats.maxLoad * 1.3;
         const cond = pk.cond < 0.99 ? ` · ${Math.round(pk.cond * 100)}%` : '';
-        P = { title: d.name, sub: `${d.contraband ? 'Contraband — Wardens confiscate it' : d.cat}${cond} · ${d.weight} kg`, action: 'Grab', key: 'E' };
-        if (heavy) { P.action = 'Too heavy — upgrade the Crane'; P.key = ''; P.warn = true; }
-        else if (!spotBed) { P.action = 'Bed is full — rearrange'; P.key = 'Tab'; P.warn = true; this.tip('full', 'Bed full! Press Tab to rearrange, sell at a Swap Shop, or unload at the garage.'); }
-        else if (overload) { P.action = 'Too much weight'; P.key = ''; P.warn = true; }
-        else if (!slow) { P.action = 'Slow down to grab'; P.key = ''; }
+        P = { title: d.name + cond, action: 'Grab', ic: ['hook'], item: pk.id, key: 'E' };
+        if (heavy) { P.action = 'Too heavy — upgrade the Crane'; P.ic = ['hook', 'chev', 'up']; P.lock = true; P.key = ''; P.warn = true; }
+        else if (!spotBed) { P.action = 'Bed is full — rearrange'; P.ic = ['bed']; P.n = '!'; P.key = 'Tab'; P.warn = true; }
+        else if (overload) { P.action = 'Too much weight'; P.ic = ['weight']; P.n = '!'; P.key = ''; P.warn = true; }
+        else if (!slow) { P.action = 'Slow down to grab'; P.ic = ['slow', 'hook']; P.key = ''; }
         else if (E) this.grab(pk, spotBed);
-        if (!this.state.tips.grab) this.tip('grab', this.touch ? 'Stop near glowing salvage and tap GRAB.' : 'Stop near glowing salvage and press E to grab it with the crane.');
       }
     }
     if (!P && this.crane.busy()) P = null;
@@ -709,58 +749,58 @@ export class Game {
     const st = this.state, d = it.data;
     switch (it.type) {
       case 'garage': {
-        const P = { title: 'Pebble Creek Garage', sub: 'Unload, refuel & upgrade', action: 'Open garage', key: this.touch ? 'E' : 'E' };
+        const P = { title: 'Pebble Creek Garage', action: 'Open garage', ic: ['garage'], key: 'E' };
         if (E && slow) this.openGarage();
         return P;
       }
       case 'shop': {
-        const P = { title: `${d.name} Swap Shop`, sub: this.bed.items.length ? `Bed value ~${this.bed.value()} bolts` : 'Sell salvage, buy fuel', action: 'Trade', key: 'E' };
+        const P = { title: `${d.name} Swap Shop`, action: 'Trade', ic: ['shop'], cost: this.bed.items.length ? `~${this.bed.value()}` : 0, key: 'E' };
         if (E && slow) this.ui.openPanel('shop', d);
         return P;
       }
       case 'board': {
         const n = this.requestsFor(d.id).filter((r) => this.countAll(r.item) >= r.n).length;
-        const P = { title: `${d.name} Notice Board`, sub: n ? `${n} request${n > 1 ? 's' : ''} you can fill now!` : 'Townsfolk requests', action: 'Read', key: 'E' };
+        const P = { title: `${d.name} Notice Board`, action: 'Read', ic: ['board'], badge: n || 0, key: 'E' };
         if (E && slow) this.ui.openPanel('board', d);
         return P;
       }
       case 'project': {
         const built = !!st.proj[d.id];
-        const P = { title: d.name, sub: built ? `Restored · +${d.income} bolts/min` : 'Needs restoring', action: built ? 'Admire' : 'Restore', key: 'E' };
+        const P = { title: d.name, action: built ? 'Admire' : 'Restore', ic: built ? ['hammer', 'check'] : ['hammer'], key: 'E' };
         if (E && slow) this.ui.openPanel('project', PROJECTS.find((p) => p.id === d.id));
         return P;
       }
       case 'fuel': {
         const v = this.vehicle;
         const need = Math.ceil(v.fuelMax - v.fuel), cost = Math.ceil(need * 0.4);
-        const P = { title: 'Fuel Pump', sub: need > 1 ? `${need} L for ${cost} bolts` : 'Tank is full', action: need > 1 ? 'Refuel' : 'Full', key: need > 1 ? 'E' : '' };
+        const P = { title: 'Fuel Pump', action: need > 1 ? 'Refuel' : 'Full', ic: need > 1 ? ['fuel'] : ['fuel', 'check'], cost: need > 1 ? cost : 0, key: need > 1 ? 'E' : '' };
         if (E && slow && need > 1) {
           if (st.bolts >= cost) this.buyFuel(cost);
-          else { const part = Math.floor(st.bolts / 0.4); st.bolts -= Math.ceil(part * 0.4); v.fuel = Math.min(v.fuelMax, v.fuel + Math.max(part, 20)); v.outOfFuel = false; this.toast(part < 20 ? 'The pump coughed up a little free fuel.' : 'Partially refueled.', ''); this.audio.play('pop'); }
+          else { const part = Math.floor(st.bolts / 0.4); st.bolts -= Math.ceil(part * 0.4); v.fuel = Math.min(v.fuelMax, v.fuel + Math.max(part, 20)); v.outOfFuel = false; this.toast(part < 20 ? 'The pump coughed up a little free fuel.' : 'Partially refueled.', '', { ic: ['fuel', 'up'] }); this.audio.play('pop'); }
         }
         return P;
       }
       case 'bridge': {
         if (st.gates[d.id]) return null;
         const need = d.need;
-        const have = Object.entries(need).map(([k, n]) => `${Math.min(this.countAll(k), n)}/${n} ${plural(ITEMS[k].name, n)}`).join(' · ');
+        const have = Object.entries(need).map(([k, n]) => ({ item: k, have: Math.min(this.countAll(k), n), n }));
         const ok = Object.entries(need).every(([k, n]) => this.countAll(k) >= n);
-        const P = { title: 'Broken Bridge', sub: have, action: ok ? 'Rebuild bridge' : 'Bring materials in the bed', key: ok ? 'E' : '', warn: !ok };
+        const P = { title: 'Broken Bridge', action: ok ? 'Rebuild bridge' : 'Bring materials in the bed', ic: ok ? ['hammer', 'bridge'] : ['bridge'], need: ok ? [] : have, key: ok ? 'E' : '', warn: !ok };
         if (E && slow && ok) { this.takeAll(need); this.openGateById(d.id); this.addBolts(30, this.vehicle.pos); }
         return P;
       }
       case 'relay': {
-        if (d.done) return { title: d.title.replace(/^\w+ the /, ''), sub: 'Liberated · Override Key recovered', action: 'Done', key: '' };
-        const have = Object.entries(d.need).map(([k, n]) => `${Math.min(this.countAll(k), n)}/${n} ${plural(ITEMS[k].name, n)}`).join(' · ');
+        if (d.done) return { title: d.title, ic: ['relay', 'check'], key: '' };
+        const have = Object.entries(d.need).map(([k, n]) => ({ item: k, have: Math.min(this.countAll(k), n), n }));
         const ok = Object.entries(d.need).every(([k, n]) => this.countAll(k) >= n);
-        const P = { icon: ICON.eye, title: d.title, sub: have, action: ok ? 'Install parts' : 'Bring the parts in your bed', key: ok ? 'E' : '', warn: !ok };
+        const P = { title: d.title, action: ok ? 'Install parts' : 'Bring the parts in your bed', ic: ok ? ['relay', 'key'] : ['relay'], need: ok ? [] : have, key: ok ? 'E' : '', warn: !ok };
         if (E && slow && ok) this.completeRelay(d);
         return P;
       }
       case 'spire': {
-        if (st.ending) return { title: 'The Spire', sub: 'The roads are open', action: 'Done', key: '' };
+        if (st.ending) return { title: 'The Spire', ic: ['spire', 'check'], key: '' };
         const ok = st.keys >= 5;
-        const P = { icon: ICON.eye, title: 'The Spire Gate', sub: `Override Keys ${st.keys}/5`, action: ok ? 'Insert the keys' : 'Find all five keys', key: ok ? 'E' : '', warn: !ok };
+        const P = { title: 'The Spire Gate', action: ok ? 'Insert the keys' : 'Find all five keys', ic: ok ? ['key', 'chev', 'spire'] : ['key'], n: `${st.keys}/5`, key: ok ? 'E' : '', warn: !ok };
         if (E && slow && ok) this.ending();
         return P;
       }
@@ -787,7 +827,7 @@ export class Game {
       this.pickups.remove(pk);
       const fits = bed.fits(pk.id, slot.col, slot.row, slot.layer, slot.rot);
       const it = bed.add(pk.id, pk.cond, fits ? slot : null);
-      if (!it) { const wp = bed.anchor.getWorldPosition(new THREE.Vector3()); this.pickups.spawn(pk.id, wp.x, wp.z, { y: wp.y + 0.5, flying: true, vy: 2, vx: 1, cond: pk.cond }); this.toast('No room — it fell off!', 'bad'); return; }
+      if (!it) { const wp = bed.anchor.getWorldPosition(new THREE.Vector3()); this.pickups.spawn(pk.id, wp.x, wp.z, { y: wp.y + 0.5, flying: true, vy: 2, vx: 1, cond: pk.cond }); this.toast('No room — it fell off!', 'bad', { ic: ['bed', 'nope'] }); return; }
       it.pop = 0;
       this._stored(pk.id, pk);
     }, () => { /* cancelled */ });
@@ -798,13 +838,13 @@ export class Game {
     st.stats.items++;
     if (id === 'scrap') {
       st.stats.scrapGrab++;
-      if (this.has('scrap') && this.rng.chance(0.25 * this.perkMult)) { const extra = this._bedFor('scrap'); if (extra) { const it = extra.bed.add('scrap', 1, extra.slot); if (it) it.pop = 0; this.toast('Pixel found an extra bit of scrap!', 'good'); } }
+      if (this.has('scrap') && this.rng.chance(0.25 * this.perkMult)) { const extra = this._bedFor('scrap'); if (extra) { const it = extra.bed.add('scrap', 1, extra.slot); if (it) it.pop = 0; this.toast('Pixel found an extra bit of scrap!', 'good', { ic: ['cat', { item: 'scrap' }], n: '+1' }); } }
     }
     const d = ITEMS[id];
     this.addXP(3 + Math.round(d.value / 8));
     const wp = this.truck.bed.getWorldPosition(new THREE.Vector3());
     this.particles.burst(wp.clone().add(new THREE.Vector3(0, 0.6, 0)), [{ r: 2.2, g: 1.9, b: 1.0 }], 10, 2.5, 0.18, 1);
-    if (d.cat === 'Valuable' || d.cat === 'Gift') this.toast(`${d.name}! Sell it at a Swap Shop for ~${d.value} bolts.`, 'good');
+    if (d.cat === 'Valuable' || d.cat === 'Gift') this.toast(`${d.name}! Sell it at a Swap Shop for ~${d.value} bolts.`, 'good', { ic: [{ item: id }, 'chev', 'shop', 'bolt'], n: `~${d.value}` });
     if (d.contraband) this.tip('contra', 'AI Cores are contraband. Warden drones will try to confiscate them — honk (H) to daze them!');
     this.onBedChanged();
     this.checkAchievements();
@@ -835,9 +875,9 @@ export class Game {
         moved++;
       }
     }
-    if (moved) { this.audio.play('store'); this.toast(`Unloaded ${moved} item${moved > 1 ? 's' : ''} into the depot`, 'good'); }
+    if (moved) { this.audio.play('store'); this.toast(`Unloaded ${moved} item${moved > 1 ? 's' : ''} into the depot`, 'good', { ic: ['bed', 'chev', 'box'], n: `${moved}` }); }
     const v = this.vehicle;
-    if (v.fuel < v.fuelMax - 1) { v.fuel = v.fuelMax; v.outOfFuel = false; this.toast('Garage refilled the tank.', ''); }
+    if (v.fuel < v.fuelMax - 1) { v.fuel = v.fuelMax; v.outOfFuel = false; this.toast('Garage refilled the tank.', '', { ic: ['fuel', 'check'] }); }
     if (st.quest >= 2) st.questFlags.unloaded = true;
     if (this.bed.items.some((it) => !MATERIALS.includes(it.id))) this.tip('valuables', 'Valuables stay in the bed — sell them at any Swap Shop.');
     this.onBedChanged(true);
@@ -848,7 +888,7 @@ export class Game {
     const st = this.state;
     if (!(st.depot[id] > 0)) return false;
     const t = this._bedFor(id);
-    if (!t) { this.audio.play('error'); this.toast('No room in the bed.', 'bad'); return false; }
+    if (!t) { this.audio.play('error'); this.toast('No room in the bed.', 'bad', { ic: ['bed', 'nope'] }); return false; }
     const it = t.bed.add(id, 1, t.slot); if (it) it.pop = 0;
     st.depot[id]--;
     this.audio.play('store');
@@ -856,7 +896,7 @@ export class Game {
     return true;
   }
   _payOrError(cost) {
-    if (!canAfford(this.state, this.bed, cost)) { this.audio.play('error'); this.toast('Not enough bolts or materials.', 'bad'); return false; }
+    if (!canAfford(this.state, this.bed, cost)) { this.audio.play('error'); this.toast('Not enough bolts or materials.', 'bad', { ic: ['bolt', 'nope'] }); return false; }
     pay(this.state, this.bed, cost);
     this.onBedChanged(true);
     return true;
@@ -869,7 +909,7 @@ export class Game {
     this.applyStats();
     this.onBedChanged(true);
     this.audio.play('buy');
-    this.ui.big(`${UPGRADES[key].name} ${st.up[key]}`, UPGRADES[key].desc, 2200);
+    this.ui.splash([UP_IC[key] || 'up', 'up', { lvl: st.up[key] }], 2200);
     this._celebrate();
     if (this.rng.chance(0.4)) this.maple(this.rng.pick(MAPLE.upgrade));
     this.addXP(25 + lv * 15);
@@ -883,7 +923,7 @@ export class Game {
     if (key === 'trailer') { this.attachTrailer(); this.onBedChanged(true); }
     this.applyStats();
     this.audio.play('buy');
-    this.ui.big(GADGETS[key].name, GADGETS[key].desc, 2600);
+    this.ui.splash([GAD_IC[key] || 'gear', 'check'], 2600);
     this._celebrate();
     this.addXP(40);
     this.checkAchievements(); this.save();
@@ -912,7 +952,7 @@ export class Game {
     st.proj[p.id] = true;
     this.world.setProjectBuilt(p.id, true);
     this.audio.play('build');
-    this.ui.big(`${p.name} restored!`, `Pebble Creek now earns ${this.incomePerMin()} bolts/min`, 3000);
+    this.ui.splash(['hammer', 'check', { bolt: `+${this.incomePerMin()}` }, 'clock'], 3000);
     const pr = this.world.projects[p.id];
     this.particles.burst(new THREE.Vector3(pr.x, this.terrain.heightAt(pr.x, pr.z) + 3, pr.z), [{ r: 2.2, g: 1.8, b: 0.8 }, { r: 1.2, g: 2.2, b: 1.4 }], 60, 9, 0.35, 3);
     this.maple(this.rng.pick(['Unscheduled construction detected. It is... lovely, actually.', 'Pebble Creek morale is rising. I did not plan this. I approve anyway.']));
@@ -935,7 +975,7 @@ export class Game {
     this.addBolts(total, this.vehicle.pos);
     this.addXP(Math.round(total / 6));
     this.audio.play('buy');
-    this.toast(`Sold for ${total} bolts`, 'good');
+    this.toast(`Sold for ${total} bolts`, 'good', { ic: ['bolt'], n: `+${total}` });
     this.onBedChanged(true);
     this.checkAchievements(); this.save();
   }
@@ -960,7 +1000,7 @@ export class Game {
     this.addBolts(r.reward, this.vehicle.pos); this.addXP(r.xp);
     st.stats.deliveries++;
     this.audio.play('achieve');
-    this.toast(`${r.who}: “${this.rng.pick(['You’re a star!', 'Bless your bumpers!', 'I’ll tell everyone about you!', 'Here, take these bolts. And a hug. Mostly bolts.'])}”`, 'good');
+    this.toast(`${r.who}: “${this.rng.pick(['You’re a star!', 'Bless your bumpers!', 'I’ll tell everyone about you!', 'Here, take these bolts. And a hug. Mostly bolts.'])}”`, 'good', { ic: ['person', 'heart'] });
     this.checkAchievements(); this.save();
     return true;
   }
@@ -975,7 +1015,7 @@ export class Game {
     this.world.setSpireLamps(st.keys);
     this.audio.play('key');
     this.ui.flash('rgba(125,255,176,.45)');
-    this.ui.big('OVERRIDE KEY RECOVERED', `${st.keys}/5 keys · the Spire gate weakens`, 3400);
+    this.ui.splash(['key', { n: `${st.keys}/5` }], 3400);
     this.maple(this.rng.pick(MAPLE.key));
     this.particles.burst(new THREE.Vector3(relay.x, relay.y + 16, relay.z), [{ r: 0.6, g: 2.4, b: 1.4 }, { r: 2.2, g: 2.4, b: 1.8 }], 70, 10, 0.4, 3);
     this.addBolts(50, this.vehicle.pos);
@@ -1008,7 +1048,7 @@ export class Game {
     this.chase.cinematic = null;
     this.cinematic = false;
     this.ui.flash('rgba(255,240,200,.7)');
-    this.ui.big('THE ROADS ARE OPEN', 'Journey+ unlocked: every cat, every project, every feat', 5000);
+    this.ui.splash(['spire', 'check', 'heart'], 5000);
     this.audio.play('level');
     for (const d of this.drones.list) d.state = 'leave';
     this.sdk.happytime();
@@ -1021,7 +1061,7 @@ export class Game {
     st.cats.push(def.id);
     const pi = this.catsPending.indexOf(def.id); if (pi >= 0) this.catsPending.splice(pi, 1);
     this.audio.play('meow');
-    this.ui.big(`${def.name} joined the crew!`, CAT_PERKS[def.perk], 3000);
+    this.ui.splash(['cat', 'heart'], 3000);
     this.maple(this.rng.pick(MAPLE.cat));
     this.addXP(30);
     this.applyStats();
@@ -1066,11 +1106,11 @@ export class Game {
     if (r.bolts) this.addBolts(r.bolts, this.vehicle.pos);
     if (r.xp) this.addXP(r.xp);
     this.audio.play('achieve');
-    this.toast(`✓ ${q.title}`, 'quest');
+    this.toast(`✓ ${q.title}`, 'quest', { ic: [...(q.goal ? q.goal(this).filter((t) => typeof t === 'string').slice(0, 2) : []), 'check'] });
     st.quest++;
     this._startQuest();
     const nq = this.currentQuest();
-    if (nq && nq.id !== 'journey') setTimeout(() => this.ui.big(nq.title, nq.desc(this), 2600), 900);
+    if (nq && nq.id !== 'journey') setTimeout(() => this.ui.splash(nq.goal(this), 2600), 900);
     if (q.id === 'return') this.maple('Welcome home. I see you have been collecting things. Everyone needs a hobby.');
     this.save();
   }
@@ -1089,7 +1129,7 @@ export class Game {
       st.ach[a.id] = Date.now();
       st.bolts += a.bolts; s.earned += a.bolts;
       this.audio.play('achieve');
-      this.toast(`★ ${a.name} · +${a.bolts} bolts`, 'ach');
+      this.toast(`★ ${a.name} · +${a.bolts} bolts`, 'ach', { ic: ['star', 'bolt'], n: `+${a.bolts}` });
     }
   }
   _timersTick(dt) {
@@ -1102,7 +1142,7 @@ export class Game {
     if (T.income <= 0) {
       T.income = 60;
       const inc = this.incomePerMin();
-      if (inc > 0) { st.bolts += inc; st.stats.earned += inc; this.toast(`Pebble Creek sent ${inc} bolts`, ''); }
+      if (inc > 0) { st.bolts += inc; st.stats.earned += inc; this.toast(`Pebble Creek sent ${inc} bolts`, '', { ic: ['garage', 'bolt'], n: `+${inc}` }); }
       st.lastIncome = Date.now();
     }
     if (T.respawn <= 0) {
@@ -1119,7 +1159,7 @@ export class Game {
       }
     }
     // low fuel
-    if (v.fuel / v.fuelMax < 0.18 && !v.outOfFuel && T.fuelWarn <= 0) { T.fuelWarn = 90; this.toast('Fuel low — refuel at a Swap Shop, a pump or the garage.', 'bad'); }
+    if (v.fuel / v.fuelMax < 0.18 && !v.outOfFuel && T.fuelWarn <= 0) { T.fuelWarn = 90; this.toast('Fuel low — refuel at a Swap Shop, a pump or the garage.', 'bad', { ic: ['fuel', 'down'] }); }
   }
   _directive() {
     const st = this.state, d = st.directive;
@@ -1146,7 +1186,7 @@ export class Game {
     const st = this.state;
     if (!st.questFlags['seen_' + sec]) {
       st.questFlags['seen_' + sec] = 1;
-      if (sec !== 'dust') { this.ui.big(name.toUpperCase(), 'New region discovered', 2600); this.addXP(50); }
+      if (sec !== 'dust') { this.ui.splash(['pin', 'star'], 2200); this.addXP(50); }
     }
   }
 
@@ -1198,9 +1238,9 @@ export class Game {
     const p = this.vehicle.pos;
     if (t) {
       const d = Math.hypot(t.x - p.x, t.z - p.z);
-      if (d > 12) out.push({ id: 'obj', x: t.x, y: this.terrain.groundAt(t.x, t.z) + 4, z: t.z, kind: 'obj', label: d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m` });
+      if (d > 12) out.push({ id: 'obj', x: t.x, y: this.terrain.groundAt(t.x, t.z) + (t.kind === 'item' ? 4 : 7.5), z: t.z, kind: 'obj', icon: null, label: d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m` });
     }
-    if (this.passenger && this.hitch) { const dd = this.hitch.dest; out.push({ id: 'hitch', x: dd.x, y: this.terrain.groundAt(dd.x, dd.z) + 4, z: dd.z, kind: 'hitch', label: dd.name }); }
+    if (this.passenger && this.hitch) { const dd = this.hitch.dest; out.push({ id: 'hitch', x: dd.x, y: this.terrain.groundAt(dd.x, dd.z) + 4, z: dd.z, kind: 'hitch', icon: ICON.person }); }
     const dir = this.state.directive;
     if (dir && dir.town) { const tw = TOWNS.find((x) => x.id === dir.town); out.push({ id: 'dir', x: tw.x, y: this.terrain.groundAt(tw.x, tw.z) + 4, z: tw.z, kind: 'dir', icon: ICON.eye }); }
     return out;

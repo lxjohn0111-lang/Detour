@@ -15,7 +15,8 @@ export function newState() {
     bed: [], trailerBed: [], loose: [], pos: null, fuel: 100,
     time: 0.32, lastSeen: Date.now(), lastIncome: Date.now(),
     daily: { day: '', streak: 0 },
-    settings: { music: 0.45, sfx: 0.9, quality: 'auto', shake: true, units: 'kmh' },
+    settings: { music: 0.45, sfx: 0.9, quality: 'auto', shake: true, units: 'kmh', subs: false },
+    mapleLog: [],
     tips: {}, ending: false, journey: 0,
   };
 }
