@@ -279,8 +279,8 @@ button.danger { background: var(--red); box-shadow: 0 3px 0 #a33a2b; }
 .tbtns button, .ttop button { height: 64px; border-radius: 18px; background: var(--glass); box-shadow: var(--shadow); font-weight: 1000; font-size: 12px; letter-spacing: .04em; }
 .tbtns button.big { grid-column: span 2; height: 72px; background: var(--orange); color: #fff; font-size: 15px; line-height: 1.1; padding: 0 6px; overflow-wrap: anywhere; }
 .tbtns button.on, .ttop button.on { transform: scale(.94); filter: brightness(.92); }
-.ttop { position: absolute; right: 196px; top: 14px; display: flex; gap: 6px; }
-.ttop button { height: 40px; padding: 0 10px; border-radius: 12px; font-size: 11px; }
+.ttop { position: absolute; left: 14px; top: 62px; display: flex; flex-direction: column; gap: 6px; }
+.ttop button { height: 40px; min-width: 62px; padding: 0 10px; border-radius: 12px; font-size: 11px; }
 body.touch .bl { left: 190px; bottom: 18px; }
 body.touch .bl .bars { display: none; }
 body.touch .ml { display: none; }
@@ -289,10 +289,17 @@ body.touch .br { right: 186px; bottom: 18px; }
 body.touch .radio { width: min(300px, 36vw); }
 body.touch kbd { display: none; }
 
+/* narrower screens: the objective sits right of the top-left HUD instead of centred under it */
+@media (max-width: 1200px) {
+  .tc { left: 384px; transform: none; align-items: flex-start; }
+  .obj { min-width: 0; max-width: calc(100vw - 384px - 200px); }
+}
+
 @media (max-width: 760px), (max-height: 520px) {
   .mini { width: 120px; height: 120px; }
   #toasts { top: 168px; }
-  .obj { min-width: 180px; padding: 6px 12px; }
+  .tc { left: 312px; transform: none; align-items: flex-start; }
+  .obj { min-width: 0; max-width: calc(100vw - 312px - 150px); padding: 6px 12px; }
   .obj b { font-size: 14px; }
   .obj span { font-size: 12px; }
   .pill { height: 30px; font-size: 14px; padding: 0 10px 0 6px; }
@@ -302,17 +309,25 @@ body.touch kbd { display: none; }
   .gauge { width: 72px; height: 72px; }
   .gauge b { font-size: 22px; }
   .tl { flex-wrap: wrap; max-width: 46vw; }
-  .ttop { right: 140px; }
   body.touch .ttop { left: 12px; right: auto; top: 58px; flex-direction: column; }
   body.touch .ttop button { height: 34px; min-width: 58px; }
   body.touch .stick { width: 124px; height: 124px; left: 18px; bottom: 18px; }
   body.touch .knob { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
   body.touch .bl { left: 156px; }
   body.touch .region { display: none; }
-  body.touch .obj { max-width: 36vw; min-width: 0; }
-  body.touch .tc { left: 57%; }
   body.touch .tbtns { grid-template-columns: repeat(2, 64px); gap: 8px; right: 14px; bottom: 14px; }
   body.touch .tbtns button { height: 52px; }
   body.touch .tbtns button.big { height: 60px; font-size: 13px; }
   body.touch .br { right: 160px; bottom: 12px; }
+}
+
+/* portrait phones: stack the objective under the HUD */
+@media (max-width: 600px) {
+  .tl { max-width: 62vw; }
+  .tc { left: 12px; top: 92px; }
+  .obj { max-width: calc(100vw - 150px); }
+  body.touch .ttop { top: 190px; }
+  body.touch .br { right: 14px; bottom: 214px; }
+  body.touch .bc { bottom: 296px; }
+  body.touch .radio { width: min(300px, 64vw); }
 }
