@@ -37,7 +37,7 @@ const PAGE = String.raw`
   const title = document.createElement('div'); title.id = 'capTitle'; title.textContent = 'DUSTLINE'; document.body.appendChild(title);
   const portrait = innerHeight > innerWidth;
   const square = Math.abs(innerHeight - innerWidth) < 4;
-  title.style.fontSize = (portrait || square ? innerWidth * 0.17 : innerHeight * 0.16) + 'px';
+  title.style.fontSize = (portrait || square ? innerWidth * 0.118 : innerHeight * 0.16) + 'px';
   title.style.top = (portrait ? innerHeight * 0.1 : square ? innerHeight * 0.07 : innerHeight * 0.08) + 'px';
   title.style.opacity = 0;
 
@@ -97,10 +97,10 @@ const PAGE = String.raw`
       // tracking shot that swings from the front quarter towards the side
       camFn = () => {
         const r = root(), f = fwd(), side = V(f.z, 0, -f.x);
-        const th = 0.5 + ease(t) * 0.55, D = portrait ? 11.5 : square ? 10 : 8.6;
-        g.camera.position.copy(r).addScaledVector(f, Math.cos(th) * D).addScaledVector(side, Math.sin(th) * D); g.camera.position.y = r.y + (portrait ? 2.6 : 1.7);
+        const th = 0.5 + ease(t) * 0.55, D = portrait ? 9.6 : square ? 9.4 : 8.6;
+        g.camera.position.copy(r).addScaledVector(f, Math.cos(th) * D).addScaledVector(side, Math.sin(th) * D); g.camera.position.y = r.y + (portrait ? 2.3 : 1.7);
         g.camera.fov = portrait ? 58 : 44; g.camera.updateProjectionMatrix();
-        g.camera.lookAt(r.x + f.x * 0.4, r.y + (portrait ? 2.2 : 1.35), r.z + f.z * 0.4);
+        g.camera.lookAt(r.x + f.x * 0.4, r.y + (portrait ? 2.6 : 1.35), r.z + f.z * 0.4);
       };
     } },
     // the game's own chase camera, flat out on the ring road, arrow pointing ahead
@@ -144,11 +144,12 @@ const PAGE = String.raw`
       placeOnPath(ring, ringAt(-84), 1); setTime(250); preroll(3); settleAtmosphere();
     }, step(i) {
       drive();
-      const t = i / 99, k = portrait ? 1.25 : 1;
+      const t = i / 99;
       camFn = () => {
         const r = root(), f = fwd(), side = V(f.z, 0, -f.x);
-        g.camera.position.copy(r).addScaledVector(f, (2.5 - t * 4) * k).addScaledVector(side, 7.5 * k); g.camera.position.y = r.y + 2.2;
-        g.camera.fov = portrait ? 64 : 50; g.camera.updateProjectionMatrix(); g.camera.lookAt(r.x + f.x * 2, r.y + 1.2, r.z + f.z * 2);
+        const kk = portrait ? 1.3 : 1, ahead = portrait ? 0.3 : 2;
+        g.camera.position.copy(r).addScaledVector(f, (2.5 - t * 4) * kk).addScaledVector(side, 7.5 * kk); g.camera.position.y = r.y + 2.2 * kk;
+        g.camera.fov = portrait ? 64 : 50; g.camera.updateProjectionMatrix(); g.camera.lookAt(r.x + f.x * ahead, r.y + 1.2, r.z + f.z * ahead);
       };
     } },
     // dusk run towards the Spire, headlights on
@@ -162,7 +163,7 @@ const PAGE = String.raw`
       const t = i / 102;
       camFn = () => {
         const r = root(), f = fwd(), side = V(f.z, 0, -f.x);
-        g.camera.position.copy(r).addScaledVector(f, -7.5 - t * 2).addScaledVector(side, -2.8); g.camera.position.y = r.y + 1.9 + t * 1.2;
+        g.camera.position.copy(r).addScaledVector(f, (portrait ? -9 : -7.5) - t * 2).addScaledVector(side, portrait ? -0.9 : -2.8); g.camera.position.y = r.y + 1.9 + t * 1.2;
         g.camera.fov = portrait ? 66 : 54; g.camera.updateProjectionMatrix(); g.camera.lookAt(r.x + f.x * 30, r.y + 5 + t * 4, r.z + f.z * 30);
       };
     } },

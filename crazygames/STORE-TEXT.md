@@ -68,4 +68,6 @@ Along the way, rebuild Pebble Creek one project at a time, give hitchhikers a li
 | `cover-portrait-800x1200.png` | Cover image 2:3 |
 | `cover-square-800x800.png` | Cover image 1:1 |
 
+Preview videos: 17 s, 30 fps, H.264 MP4, no sound, no cursor, no black bars, no promo text. The first frame of each video matches its cover, as CrazyGames recommends. The landscape video is 20 MB and the portrait one is 13 MB, both under the 50 MB limit.
+
 Rebuild with `node tools/build-crazygames.mjs` (zip) and `node tools/record-trailer.mjs` (videos and covers, needs the dev server running).
