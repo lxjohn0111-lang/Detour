@@ -9,6 +9,9 @@ export class SDK {
     this.onPause = () => {}; this.onResume = () => {}; this.onMute = () => {};
     this.adPlaying = false; this.lastMidgame = 0; this.gameplay = false;
     this.adblock = false;
+    this.dataMode = 'local';      // 'sdk' once the CrazyGames data module is usable
+    this.appType = 'web';
+    this.onAuth = () => {};
   }
   async init() {
     try {
@@ -26,6 +29,9 @@ export class SDK {
           if (CG.game && CG.game.addSettingsChangeListener) CG.game.addSettingsChangeListener((s) => this.onMute(!!s.muteAudio));
         } catch (e) { /* ignore */ }
         try { if (CG.ad && CG.ad.hasAdblock) this.adblock = await CG.ad.hasAdblock(); } catch (e) { this.adblock = false; }
+        if (CG.data) this.dataMode = 'sdk';
+        try { this.appType = (CG.user && CG.user.systemInfo && CG.user.systemInfo.applicationType) || 'web'; } catch (e) { /* ignore */ }
+        try { if (CG.user && CG.user.addAuthListener) CG.user.addAuthListener((u) => this.onAuth(u)); } catch (e) { /* ignore */ }
       }
     } catch (e) {
       this.sdk = null; this.ready = false;
@@ -71,16 +77,33 @@ export class SDK {
   }
 
   // ------------------------------------------------ data
+  // On CrazyGames all progress goes through the SDK data module only: it keeps
+  // guest saves in localStorage itself and syncs them to the player's account
+  // after login. Plain localStorage is used only when the SDK is unavailable
+  // (other hosts, adblock) or the data module is switched off for the game.
+  get cloudSave() { return this.dataMode === 'sdk'; }
+  _dataFail(e) {
+    const code = e && (e.code || e.message);
+    if (code === 'dataModuleDisabled' || /disabled/i.test(String(code))) { this.dataMode = 'local'; return true; }
+    if (code === 'dataLimitExcedeed') console.warn('[save] data limit reached', e);
+    return false;
+  }
   getItem(k) {
-    try { if (this.sdk && this.sdk.data) { const v = this.sdk.data.getItem(k); if (v !== null && v !== undefined) return v; } } catch (e) { /* ignore */ }
+    if (this.dataMode === 'sdk') {
+      try { return this.sdk.data.getItem(k); } catch (e) { if (!this._dataFail(e)) return null; }
+    }
     try { return localStorage.getItem(k); } catch (e) { return null; }
   }
   setItem(k, v) {
-    try { if (this.sdk && this.sdk.data) this.sdk.data.setItem(k, v); } catch (e) { /* ignore */ }
-    try { localStorage.setItem(k, v); } catch (e) { /* ignore */ }
+    if (this.dataMode === 'sdk') {
+      try { this.sdk.data.setItem(k, v); return; } catch (e) { if (!this._dataFail(e)) return; }
+    }
+    try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ }
   }
   removeItem(k) {
-    try { if (this.sdk && this.sdk.data) this.sdk.data.removeItem(k); } catch (e) { /* ignore */ }
-    try { localStorage.removeItem(k); } catch (e) { /* ignore */ }
+    if (this.dataMode === 'sdk') {
+      try { this.sdk.data.removeItem(k); return; } catch (e) { if (!this._dataFail(e)) return; }
+    }
+    try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ }
   }
 }

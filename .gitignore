@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.zip
 .DS_Store
+
+# CrazyGames upload folder keeps its zip; recorder scratch frames stay out
+!crazygames/*.zip
+crazygames/.frames_*/

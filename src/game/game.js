@@ -57,7 +57,7 @@ export class Game {
     const sdk = this.sdk;
     // ---- save
     let saved = null;
-    try { const raw = sdk.getItem(SAVE_KEY); if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
+    try { const raw = sdk.getItem(SAVE_KEY); this._lastSaveRaw = raw; if (raw) saved = JSON.parse(raw); } catch (e) { saved = null; }
     this.isNew = !saved;
     this.state = mergeState(saved);
     const st = this.state;
@@ -66,7 +66,9 @@ export class Game {
     const qSetting = st.settings.quality;
     this.quality = qSetting === 'auto' ? detectQuality(sdk.device) : qSetting === 'medium' ? 'med' : qSetting;
     if (/[?&]q=(low|med|high)/.test(location.search)) this.quality = location.search.match(/[?&]q=(low|med|high)/)[1];
-    this.touch = sdk.device !== 'desktop' || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window) || /[?&]touch=1/.test(location.search);
+    // on CrazyGames trust the platform's device detection (touch laptops stay on keyboard controls)
+    this.touch = /[?&]touch=1/.test(location.search) || (sdk.ready ? sdk.device !== 'desktop'
+      : sdk.device !== 'desktop' || (matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window));
     // ---- renderer / scene
     progress(0.04, 'Warming up the engine');
     const canvas = document.getElementById('c');
@@ -117,6 +119,16 @@ export class Game {
     if (sdk.platformMuted) this.audio.setMuted(true);
     const unlock = () => { this.audio.init(); if (sdk.platformMuted) this.audio.setMuted(true); };
     addEventListener('pointerdown', unlock); addEventListener('keydown', unlock); addEventListener('touchstart', unlock, { passive: true });
+    addEventListener('touchend', unlock, { passive: true }); addEventListener('click', unlock); // iOS resumes audio only from these
+    // a guest who logs in mid-session: the SDK swaps in the account's save, so reload into it
+    sdk.onAuth = () => {
+      this._holdSave = true;
+      setTimeout(() => {
+        const raw = sdk.getItem(SAVE_KEY);
+        if (raw && raw !== this._lastSaveRaw) { location.reload(); return; }
+        this._holdSave = false; this.save();
+      }, 1500);
+    };
     addEventListener('resize', () => this.onResize());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
     addEventListener('pagehide', () => this.save());
@@ -1264,7 +1276,8 @@ export class Game {
     st.trailerBed = this.trailerBed ? this.trailerBed.serialize() : [];
     st.loose = this.pickups.serialize().slice(-30);
     st.lastSeen = Date.now();
-    try { this.sdk.setItem(SAVE_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ }
+    if (this._holdSave) return;
+    try { const raw = JSON.stringify(st); if (raw === this._lastSaveRaw) return; this._lastSaveRaw = raw; this.sdk.setItem(SAVE_KEY, raw); } catch (e) { /* ignore */ }
   }
   resetSave() {
     this.state = null;

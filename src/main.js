@@ -12,6 +12,11 @@ const progress = (p, text) => {
   if (text) msg.textContent = text;
 };
 
+// Browser defaults that fight the game inside the CrazyGames frame: page scroll
+// on wheel (panels keep theirs) and the right-click menu.
+addEventListener('wheel', (e) => { if (!(e.target instanceof Element && e.target.closest('#pbody'))) e.preventDefault(); }, { passive: false });
+addEventListener('contextmenu', (e) => e.preventDefault());
+
 async function boot() {
   const sdk = new SDK();
   progress(0.01, 'Connecting…');

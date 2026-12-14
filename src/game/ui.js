@@ -10,6 +10,12 @@ import { xpForLevel, upgradeCost, canAfford } from './state.js';
 import { formatNum, clamp } from '../core/util.js';
 import { IC, itemGlyph, UP_IC, GAD_IC } from './icons.js';
 
+// Key captions follow the player's keyboard layout (AZERTY shows Z Q S D for the
+// same physical keys, since input uses physical key codes).
+let KMAP = null;
+const kl = (k) => (k.length === 1 && KMAP && KMAP.get('Key' + k)) ? KMAP.get('Key' + k).toUpperCase() : k;
+try { navigator.keyboard?.getLayoutMap?.().then((m) => { KMAP = m; document.querySelectorAll('#menubtns button[data-k^="Key"] kbd').forEach((e) => { e.textContent = kl(e.parentElement.dataset.k.slice(3)); }); }).catch(() => {}); } catch (e) { /* not allowed in this frame */ }
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 const ICON = IC;
@@ -94,7 +100,7 @@ export class UI {
   layout() {
     const w = innerWidth, hh = innerHeight, r = document.documentElement.style;
     const sHud = clamp(Math.min(w / 1280, hh / 760), 0.6, 1.15);
-    const sTouch = this.g.touch ? clamp(Math.min(w, hh) / 430, 0.72, 1.1) : 1;
+    const sTouch = this.g.touch ? clamp(Math.min(w, hh) / 470, 0.72, 1.1) : 1;
     const sPanel = clamp(Math.min(w / 900, hh / 640), 0.8, 1);
     r.setProperty('--s', sHud.toFixed(3)); r.setProperty('--st', sTouch.toFixed(3)); r.setProperty('--sp', sPanel.toFixed(3));
   }
@@ -175,7 +181,7 @@ export class UI {
       this._coachOn = on;
       this.el.coach.classList.toggle('hidden', !on || g.touch);
       document.getElementById('stick')?.classList.toggle('coach', !!on);
-      if (on && !g.touch) this.el.coach.innerHTML = `<div class="keyrow"><kbd class="k w">W</kbd></div><div class="keyrow"><kbd class="k a">A</kbd><kbd class="k s">S</kbd><kbd class="k d">D</kbd></div>`;
+      if (on && !g.touch) this.el.coach.innerHTML = `<div class="keyrow"><kbd class="k w">${kl('W')}</kbd></div><div class="keyrow"><kbd class="k a">${kl('A')}</kbd><kbd class="k s">${kl('S')}</kbd><kbd class="k d">${kl('D')}</kbd></div>`;
     }
   }
 
@@ -189,7 +195,7 @@ export class UI {
       return;
     }
     const ics = [].concat(p.ic || 'hand');
-    const keyCap = (this.g.touch || !p.key) ? '' : `<kbd class="${p.hold ? 'hold' : ''}">${p.key}</kbd>`;
+    const keyCap = (this.g.touch || !p.key) ? '' : `<kbd class="${p.hold ? 'hold' : ''}">${kl(p.key)}</kbd>`;
     const html = `${keyCap}${p.lock ? `<span class="tok lock">${IC.lock}</span>` : ''}${ics.map((n, i) => (n === 'chev' ? this.tok({ to: 1 }) : `<span class="tok${i === 0 ? ' main' : ''}">${IC[n] || ''}</span>`)).join('')}${p.item ? this.tok({ item: p.item }) : ''}${(p.need || []).map((t) => this.tok(t)).join('')}${p.cost ? this.tok({ bolt: p.cost }) : ''}${p.n ? this.tok({ n: p.n }) : ''}${p.badge ? `<span class="badge">${p.badge}</span>` : ''}`;
     if (html !== this._p) { el.innerHTML = html; this._p = html; el.title = [p.title, p.action].filter(Boolean).join(' · '); }
     el.classList.remove('hidden');
@@ -450,7 +456,7 @@ export class UI {
     this.el.ptabs.innerHTML = '';
     const body = this.el.pbody; body.innerHTML = '';
     const beds = [g.bed]; if (g.trailerBed && g.state.gad.trailer) beds.push(g.trailerBed);
-    const info = h('p', 'hint icons', `<span class="tok">${IC.weight}<b>${Math.round(g.loadKg())}/${g.stats.maxLoad}</b></span><span class="tok">${IC.hand}</span><span class="tok">${IC.rotate}${g.touch ? '' : '<kbd>R</kbd>'}</span>${g.state.gad.net ? `<span class="tok">${IC.net}${IC.check}</span>` : ''}`);
+    const info = h('p', 'hint icons', `<span class="tok">${IC.weight}<b>${Math.round(g.loadKg())}/${g.stats.maxLoad}</b></span><span class="tok">${IC.hand}</span><span class="tok">${IC.rotate}${g.touch ? '' : `<kbd>${kl('R')}</kbd>`}</span>${g.state.gad.net ? `<span class="tok">${IC.net}${IC.check}</span>` : ''}`);
     body.appendChild(info);
     for (const bed of beds) {
       const wrap = h('div', 'bedwrap');
@@ -679,7 +685,7 @@ export class UI {
       <label>Speed units<select id="s-u"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>
       <label>Camera shake<input type="checkbox" id="s-shake" ${s.shake ? 'checked' : ''}></label>
       <label>Subtitles<input type="checkbox" id="s-subs" ${s.subs ? 'checked' : ''}></label>
-      ${this.g.touch ? '' : `<div class="ctrls">${[['W S', 'wheel'], ['A D', 'flip'], ['Space', 'brake'], ['E', 'hook'], ['F', 'saw'], ['H', 'horn'], ['Tab', 'bed'], ['M', 'map'], ['L', 'book'], ['C', 'cam'], ['R', 'tow']].map(([k, ic]) => `<span>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join('')}${IC[ic]}</span>`).join('')}</div>`}
+      ${this.g.touch ? '' : `<div class="ctrls">${[['W S', 'wheel'], ['A D', 'flip'], ['Space', 'brake'], ['E', 'hook'], ['F', 'saw'], ['H', 'horn'], ['Tab', 'bed'], ['M', 'map'], ['L', 'book'], ['C', 'cam'], ['R', 'tow']].map(([k, ic]) => `<span>${k.split(' ').map((x) => `<kbd>${kl(x)}</kbd>`).join('')}${IC[ic]}</span>`).join('')}</div>`}
       <button id="s-reset" class="danger">Reset progress</button></div>`;
     $('#s-q').value = s.quality; $('#s-u').value = s.units;
     $('#s-music').oninput = (e) => { s.music = +e.target.value; g.audio.vol.music = s.music; g.audio.applyVolume(); };

@@ -409,3 +409,14 @@ body.touch #toasts { top: calc(20px + 200px * var(--s)); }
   body.touch .br { right: 14px; bottom: calc(30px + 200px * var(--st)); }
   body.touch .bl { left: 14px; bottom: calc(30px + 160px * var(--st)); }
 }
+
+/* ---- CrazyGames app: keep HUD and thumbs clear of notches and rounded corners.
+   The SDK sets --safe-area-inset-*; elsewhere they are unset and fall back to 0. */
+:root { --sa-t: var(--safe-area-inset-top, 0px); --sa-r: var(--safe-area-inset-right, 0px); --sa-b: var(--safe-area-inset-bottom, 0px); --sa-l: var(--safe-area-inset-left, 0px); }
+.tl, .ttop { translate: var(--sa-l) var(--sa-t); }
+.tc { translate: 0 var(--sa-t); }
+.tr, #toasts { translate: calc(-1 * var(--sa-r)) var(--sa-t); }
+.ml { translate: var(--sa-l) 0; }
+.bl, .stick { translate: var(--sa-l) calc(-1 * var(--sa-b)); }
+.bc { translate: 0 calc(-1 * var(--sa-b)); }
+.br, .tbtns { translate: calc(-1 * var(--sa-r)) calc(-1 * var(--sa-b)); }
